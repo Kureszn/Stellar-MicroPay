@@ -1892,6 +1892,11 @@ const SNS_CACHE_TTL_MS = 600_000;
  */
 export const resolvedNameCache = new Map<string, { address: string; expiry: number }>();
 
+/** Clear all cached name resolutions — useful in tests or after account changes. */
+export function clearNameCache(): void {
+  resolvedNameCache.clear();
+}
+
 /**
  * Resolves a human-readable Stellar name to a public key (G... address).
  *
@@ -1907,33 +1912,33 @@ export async function resolveStellarName(name: string): Promise<string> {
   const trimmed = name.trim();
 
   if (!trimmed) {
-    throw new Error("Name cannot be empty.");
+    throw new Error(`Could not resolve "": Name cannot be empty.`);
   }
 
   // Return as-is if already a valid raw Stellar address
   if (isValidStellarAddress(trimmed)) return trimmed;
 
+  const lower = trimmed.toLowerCase();
+
   // Check cache first
-  const cached = resolvedNameCache.get(trimmed);
+  const cached = resolvedNameCache.get(lower);
   if (cached && cached.expiry > Date.now()) return cached.address;
 
   // Determine canonical federation address
   let federationAddress: string;
-  if (trimmed.endsWith(".xlm")) {
-    // alice.xlm → alice*xlm.money (xlm.money is the public SNS resolver for .xlm handles)
-    const localPart = trimmed.slice(0, trimmed.length - 4); // strip ".xlm"
-    if (!localPart) throw new Error(`Invalid .xlm name: "${trimmed}"`);
-    federationAddress = `${localPart}*xlm.money`;
-  } else if (trimmed.includes("*")) {
-    // Standard federation address: alice*domain.com
-    const parts = trimmed.split("*");
+  if (lower.endsWith(".xlm")) {
+    const localPart = lower.slice(0, lower.length - 4);
+    if (!localPart) throw new Error(`Could not resolve "${trimmed}": Invalid .xlm name.`);
+    federationAddress = `${localPart}*stellarnames.org`;
+  } else if (lower.includes("*")) {
+    const parts = lower.split("*");
     if (parts.length !== 2 || !parts[0] || !parts[1]) {
-      throw new Error(`Invalid federation address format: "${trimmed}". Expected "user*domain.com".`);
+      throw new Error(`Could not resolve "${trimmed}": Invalid federation address format. Expected "user*domain.com".`);
     }
-    federationAddress = trimmed;
+    federationAddress = lower;
   } else {
     throw new Error(
-      `Invalid Stellar name: "${trimmed}". Use a federation address (alice*domain.com) or .xlm name (alice.xlm).`
+      `Could not resolve "${trimmed}": Use a federation address (alice*domain.com) or .xlm name (alice.xlm).`
     );
   }
 
@@ -1942,8 +1947,7 @@ export async function resolveStellarName(name: string): Promise<string> {
     if (!record.account_id) {
       throw new Error("Name resolved but no Stellar address was returned.");
     }
-    // Store in cache
-    resolvedNameCache.set(trimmed, { address: record.account_id, expiry: Date.now() + SNS_CACHE_TTL_MS });
+    resolvedNameCache.set(lower, { address: record.account_id, expiry: Date.now() + SNS_CACHE_TTL_MS });
     return record.account_id;
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Unknown error";
@@ -1956,7 +1960,7 @@ export async function resolveStellarName(name: string): Promise<string> {
  * Matches federation addresses (contains `*`) and .xlm shorthand (ends with `.xlm`).
  */
 export function isStellarName(value: string): boolean {
-  const v = value.trim();
+  const v = value.trim().toLowerCase();
   return v.endsWith(".xlm") || v.includes("*");
 }
 
